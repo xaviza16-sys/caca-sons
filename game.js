@@ -37,6 +37,9 @@ let score = 0;
 let lastWord = '';
 let errorMessage = '';
 let vocabulary = [];
+let microphoneGranted = false;
+let microphoneRequest;
+let microphoneProblem = '';
 
 const t = key => translations[language][key];
 const level = () => levels[levelIndex];
@@ -136,17 +139,22 @@ function renderOverlay() {
   } else if (phase === 'paused') {
     ui.intro.textContent = t(errorMessage ? 'problem' : 'paused');
     ui.instruction.textContent = errorMessage || t(words.length ? 'wordRead' : 'read');
-    ui.start.textContent = t(errorMessage ? 'voice' : 'resume');
+    ui.start.textContent = t(mode === 'voice' && microphoneGranted ? 'startVoice' : errorMessage ? 'voice' : 'resume');
     ui.start.disabled = (errorMessage || mode === 'voice') && !speechAvailable();
     ui.practice.textContent = t('touch');
     ui.practice.hidden = mode === 'touch' && !errorMessage;
   } else {
     ui.intro.textContent = t('intro');
     ui.instruction.textContent = t(words.length ? 'wordRead' : 'read');
-    ui.start.textContent = t('voice');
+    ui.start.textContent = t(microphoneGranted ? 'startVoice' : 'voice');
     ui.start.disabled = !speechAvailable();
     ui.practice.textContent = t('touch');
   }
+  if (microphoneRequest) {
+    ui.start.disabled = true;
+    ui.start.textContent = t('connecting');
+  }
+  ui['open-game'].hidden = window.self === window.top;
   renderControls();
 }
 
@@ -191,6 +199,8 @@ function stopRound() {
 
 function selectLevel(index) {
   stopRound();
+  microphoneRequest = undefined;
+  microphoneProblem = '';
   levelIndex = index;
   const wordList = level().words?.[language === 'ca' ? 0 : 1] || [];
   words = wordList.flatMap(word => word.split('-').map((text, step) => ({ word, text, step })));
@@ -212,7 +222,7 @@ function selectLevel(index) {
   renderScore();
   renderOverlay();
   renderMap();
-  status(t('ready'), t(speechAvailable() ? 'permission' : 'unsupported'));
+  microphoneStatus();
 }
 
 function normalizedToken(token) {
@@ -316,8 +326,14 @@ function listen() {
       retry = setTimeout(listen, 180);
       return;
     }
-    const key = ['language-not-supported','language-unavailable'].includes(event.error) ? 'speechLanguage'
-      : event.error === 'network' ? 'network' : 'blocked';
+    if (event.error === 'not-allowed') microphoneGranted = false;
+    const key = {
+      'language-not-supported': 'speechLanguage',
+      'language-unavailable': 'speechLanguage',
+      'network': 'network',
+      'audio-capture': 'micUnavailable',
+      'service-not-allowed': 'speechBlocked'
+    }[event.error] ?? 'blocked';
     pause(t(key));
   };
   current.onend = () => {
@@ -455,6 +471,8 @@ function pause(message = '') {
 
 function start(input) {
   const paused = phase === 'paused';
+  microphoneRequest = undefined;
+  microphoneProblem = '';
   mode = input;
   phase = 'playing';
   errorMessage = '';
@@ -475,6 +493,51 @@ function start(input) {
   activeStatus();
   if (mode === 'voice') listen();
   if (phase === 'playing') frame = requestAnimationFrame(update);
+}
+
+function microphoneStatus() {
+  if (microphoneRequest) {
+    status(t('connecting'), t('requestMic'));
+  } else if (microphoneProblem) {
+    status(t('problem'), t(microphoneProblem));
+  } else if (microphoneGranted) {
+    status(t('micGranted'), t('tapToStart'));
+  } else {
+    status(t('ready'), t(speechAvailable() ? 'permission' : 'unsupported'));
+  }
+}
+
+async function startVoice() {
+  if (microphoneRequest || !speechAvailable()) return;
+  const media = navigator.mediaDevices;
+  if (microphoneGranted || !media?.getUserMedia) {
+    start('voice');
+    return;
+  }
+  const request = {};
+  microphoneRequest = request;
+  microphoneProblem = '';
+  renderOverlay();
+  microphoneStatus();
+  try {
+    const stream = await media.getUserMedia({ audio: true });
+    for (const track of stream.getTracks()) track.stop();
+    if (microphoneRequest !== request) return;
+    microphoneGranted = true;
+    errorMessage = '';
+    if (navigator.userActivation?.isActive) {
+      start('voice');
+      return;
+    }
+  } catch (error) {
+    if (microphoneRequest !== request) return;
+    const unavailable = ['NotFoundError', 'NotReadableError', 'AbortError'].includes(error.name);
+    microphoneProblem = unavailable ? 'micUnavailable' : 'blocked';
+  }
+  microphoneRequest = undefined;
+  renderOverlay();
+  microphoneStatus();
+  ui.start.focus({ preventScroll: true });
 }
 
 function hint() {
@@ -513,6 +576,7 @@ function applyLanguage() {
   document.title = t('brand');
   ui.brand.textContent = t('brand');
   ui.language.value = language;
+  ui['open-game'].textContent = t('openGame');
   for (const [button, key] of [[ui.hint, 'hint'], [ui.pause, 'pause'], [ui.sound, 'sound']]) {
     button.setAttribute('aria-label', t(key));
     button.title = t(key);
@@ -543,7 +607,8 @@ ui.start.onclick = () => {
     ui.start.focus();
     return;
   }
-  start(phase === 'paused' && !errorMessage ? mode : 'voice');
+  if (phase === 'paused' && !errorMessage && mode === 'touch') start('touch');
+  else startVoice();
 };
 ui.practice.onclick = () => {
   if (phase === 'won') {
