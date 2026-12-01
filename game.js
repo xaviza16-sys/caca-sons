@@ -1,6 +1,8 @@
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const popAudio = window.AudioContext || window.webkitAudioContext;
+const unsupportedContext = new Set();
+const speechGrace = 1800;
 
 function readProgress() {
   try { return JSON.parse(localStorage.getItem('caca-sons')) || {}; }
@@ -34,6 +36,7 @@ let words = [];
 let score = 0;
 let lastWord = '';
 let errorMessage = '';
+let vocabulary = [];
 
 const t = key => translations[language][key];
 const level = () => levels[levelIndex];
@@ -189,9 +192,10 @@ function stopRound() {
 function selectLevel(index) {
   stopRound();
   levelIndex = index;
-  const vocabulary = level().words?.[language === 'ca' ? 0 : 1] || [];
-  words = vocabulary.flatMap(word => word.split('-').map((text, step) => ({ word, text, step })));
-  bag = words.length ? [] : shuffle(level().pool.split(' '));
+  const wordList = level().words?.[language === 'ca' ? 0 : 1] || [];
+  words = wordList.flatMap(word => word.split('-').map((text, step) => ({ word, text, step })));
+  vocabulary = words.length ? [...new Set(words.map(entry => entry.text))] : level().pool.split(' ');
+  bag = words.length ? [] : shuffle(vocabulary);
   phase = 'intro';
   active = undefined;
   score = 0;
@@ -211,15 +215,51 @@ function selectLevel(index) {
   status(t('ready'), t(speechAvailable() ? 'permission' : 'unsupported'));
 }
 
-function normalized(text) {
-  return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z]+/g, ' ').trim();
+function normalizedToken(token) {
+  // Fold accents on vowels while keeping consonants such as ç and ñ distinct.
+  return token.normalize('NFD').replace(/([aeiou])[\u0300\u0301]/g, '$1').normalize('NFC')
+    .replace(/([aeiou])\1+$/u, '$1')
+    .replace(/^([aeiou])\1*h+$/u, '$1');
 }
 
-function matches(expected, transcript, lang = language) {
-  const accepted = [expected, ...(aliases[lang][expected] || [])].map(normalized);
-  const heard = normalized(transcript);
-  const [first, ...repeated] = heard.split(' ');
-  return accepted.includes(first) && repeated.every(token => token === first);
+function soundFor(token, lang) {
+  const plain = normalizedToken(token);
+  const group = languageSounds[lang].find(forms => forms.includes(plain))
+    ?? sharedSounds.find(forms => forms.includes(plain));
+  return group?.[0] ?? plain;
+}
+
+function spokenUnit(transcript, lang) {
+  const tokens = transcript.toLocaleLowerCase(lang).normalize('NFC').match(/[\p{L}\p{M}\p{N}]+/gu);
+  if (!tokens) return '';
+  const [first, ...rest] = tokens.map(token => soundFor(token, lang));
+  return rest.every(token => token === first) ? first : '';
+}
+
+function recognizedTarget(alternatives, text, choices, lang) {
+  const expected = spokenUnit(text, lang);
+  const [first, ...other] = alternatives.map(result => spokenUnit(result.transcript, lang));
+  if (first === expected) return true;
+  // A clear reading of a different sound in this lesson takes precedence.
+  if (!first || choices.some(choice => spokenUnit(choice, lang) === first)) return false;
+  return other.slice(0, 3).includes(expected);
+}
+
+function addRecognitionContext(recognizer) {
+  const Phrase = window.SpeechRecognitionPhrase;
+  if (!Phrase || !('phrases' in recognizer) || unsupportedContext.has(language)) return;
+  try {
+    recognizer.phrases = vocabulary.map(text => new Phrase(text.toLocaleLowerCase(locale()), 2));
+  } catch {
+    unsupportedContext.add(language);
+  }
+}
+
+function pronunciationFeedback(message, transcript = '') {
+  if (!active) return;
+  const heard = transcript.trim().slice(0, 36);
+  active.feedback = heard ? t('heard') + ' «' + heard + '». ' + message : message;
+  activeStatus(active.feedback);
 }
 
 function listen() {
@@ -234,35 +274,55 @@ function listen() {
   current.continuous = false;
   current.interimResults = false;
   current.maxAlternatives = 5;
+  addRecognitionContext(current);
   let spokenTarget;
   let detectedSpeech = false;
   current.onstart = () => {
     if (session !== current) return;
     listening = true;
-    activeStatus();
+    activeStatus(active?.feedback);
   };
   current.onspeechstart = () => {
     if (session !== current) return;
     detectedSpeech = true;
     spokenTarget = active;
+    if (spokenTarget && performance.now() <= spokenTarget.deadline) {
+      spokenTarget.recognizeUntil = spokenTarget.deadline + speechGrace;
+    }
   };
   current.onresult = event => {
     if (session !== current || !active || (detectedSpeech && active !== spokenTarget)) return;
+    if (performance.now() > (active.recognizeUntil ?? active.deadline)) return;
     const alternatives = Array.from(event.results[event.resultIndex]);
-    if (alternatives.some(result => matches(active.text, result.transcript))) {
+    if (recognizedTarget(alternatives, active.text, vocabulary, language)) {
       capture();
     } else {
-      activeStatus(t('tryAgain'));
+      active.recognizeUntil = undefined;
+      pronunciationFeedback(t('tryAgain'), alternatives[0]?.transcript);
     }
   };
+  current.onnomatch = () => {
+    if (session === current && (!detectedSpeech || active === spokenTarget)) pronunciationFeedback(t('tryAgain'));
+  };
   current.onerror = event => {
-    if (session !== current || ['aborted', 'no-speech'].includes(event.error)) return;
+    if (session !== current || event.error === 'aborted') return;
+    if (event.error === 'no-speech') {
+      pronunciationFeedback(t('noSpeech'));
+      return;
+    }
+    if (event.error === 'phrases-not-supported' && !unsupportedContext.has(language)) {
+      unsupportedContext.add(language);
+      closeSpeech();
+      retry = setTimeout(listen, 180);
+      return;
+    }
     const key = ['language-not-supported','language-unavailable'].includes(event.error) ? 'speechLanguage'
       : event.error === 'network' ? 'network' : 'blocked';
     pause(t(key));
   };
   current.onend = () => {
     if (session !== current) return;
+    if (spokenTarget === active && active) active.recognizeUntil = undefined;
     session = null;
     listening = false;
     ui['mic-icon'].dataset.live = false;
@@ -273,8 +333,7 @@ function listen() {
 }
 
 function addChoices(text) {
-  const pool = words.length ? [...new Set(words.map(entry => entry.text))] : level().pool.split(' ');
-  const distractors = shuffle(pool.filter(item => item !== text)).slice(0, 2);
+  const distractors = shuffle(vocabulary.filter(item => item !== text)).slice(0, 2);
   const buttons = shuffle([text, ...distractors]).map(choice => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -291,7 +350,7 @@ function addChoices(text) {
 
 function spawn(now) {
   const entry = words[score];
-  if (!entry && !bag.length) bag = shuffle(level().pool.split(' '));
+  if (!entry && !bag.length) bag = shuffle(vocabulary);
   if (entry) renderWord(entry, entry.step);
   const text = entry?.text ?? bag[0];
   const element = object(text, position % 4);
@@ -321,7 +380,7 @@ function update(now) {
     if (active) {
       const timeLeft = Math.max(0, active.deadline - now);
       active.timer.style.width = timeLeft / level().time * 100 + '%';
-      if (!timeLeft) {
+      if (!timeLeft && now >= (active.recognizeUntil ?? active.deadline)) {
         active.element.remove();
         active = undefined;
         due = now + level().gap;
@@ -407,6 +466,7 @@ function start(input) {
   ui.targets.hidden = false;
   if (active) {
     active.deadline = now + remaining;
+    active.recognizeUntil = undefined;
     if (mode === 'touch') addChoices(active.text);
   } else {
     due = now + (paused ? remaining : 450);
@@ -437,6 +497,7 @@ function hint() {
     hintUtterance = null;
     waitingForHint = false;
     active.deadline = performance.now() + hintTime;
+    active.recognizeUntil = undefined;
     renderControls();
     activeStatus();
     if (mode === 'voice') listen();

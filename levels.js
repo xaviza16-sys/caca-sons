@@ -17,7 +17,8 @@ const translations = {
     ready: 'Micròfon apagat', permission: 'El navegador pot enviar la veu al seu servei de reconeixement. El joc només desa el progrés i les preferències.',
     connecting: 'Activant el micròfon…', begin: 'Quan surti l’objecte, llegeix-lo en veu alta.',
     live: 'T’escolto', touchTitle: 'Mode tàctil', choose: 'Llegeix en veu alta i toca el text que coincideix.',
-    tryAgain: 'Torna-ho a dir a poc a poc.', wrong: 'Busca les mateixes lletres que a l’objecte.', good: 'Molt bé!',
+    tryAgain: 'Digues només la lletra o la síl·laba.', heard: 'He sentit', noSpeech: 'Apropa’t al micro i torna-ho a dir.',
+    wrong: 'Busca les mateixes lletres que a l’objecte.', good: 'Molt bé!',
     timeout: 'Tornarà a sortir. Ho pots tornar a provar!',
     waiting: 'Prepara’t per al següent!', blocked: 'Revisa el permís del micro o practica tocant.',
     unsupported: 'Aquest navegador no ofereix reconeixement de veu. Pots practicar tocant.',
@@ -35,7 +36,8 @@ const translations = {
     ready: 'Micrófono apagado', permission: 'El navegador puede enviar la voz a su servicio de reconocimiento. El juego solo guarda el progreso y las preferencias.',
     connecting: 'Activando el micrófono…', begin: 'Cuando aparezca el objeto, léelo en voz alta.',
     live: 'Te escucho', touchTitle: 'Modo táctil', choose: 'Lee en voz alta y toca el texto que coincide.',
-    tryAgain: 'Vuelve a decirlo despacio.', wrong: 'Busca las mismas letras que en el objeto.', good: '¡Muy bien!',
+    tryAgain: 'Di solo la letra o la sílaba.', heard: 'He oído', noSpeech: 'Acércate al micro y vuelve a decirlo.',
+    wrong: 'Busca las mismas letras que en el objeto.', good: '¡Muy bien!',
     timeout: 'Volverá a salir. ¡Inténtalo otra vez!',
     waiting: '¡Prepárate para el siguiente!', blocked: 'Revisa el permiso del micro o practica tocando.',
     unsupported: 'Este navegador no ofrece reconocimiento de voz. Puedes practicar tocando.',
@@ -48,8 +50,15 @@ const translations = {
   }
 };
 
-// Recognizers often transcribe an isolated sound with a different spelling.
-const aliases = {
-  ca: { A: ['ah','ha'], E: ['eh','he'], I: ['hi','y'], O: ['oh','ho'], U: ['uh','hu'], CA: ['ka'], CO: ['ko'], CU: ['ku','q'], CE: ['se'], CI: ['si'], SE: ['ce'], SI: ['ci'], QUE: ['ke'], QUI: ['ki'] },
-  es: { A: ['ah','ha'], E: ['eh','he'], I: ['hi','y'], O: ['oh','ho'], U: ['uh','hu'], CA: ['ka'], CO: ['ko'], CU: ['ku','q'], QUE: ['ke'], QUI: ['ki'], SI: ['sí'], LLA: ['ya'], LLE: ['ye'], LLI: ['yi'], LLO: ['yo'], LLU: ['yu'] }
+// Speech recognition can write the same syllable several ways.
+const sharedSounds = [
+  ['a', 'ha'], ['e', 'he'], ['i', 'hi'], ['o', 'ho'], ['u', 'hu'],
+  ['pe', 'p'], ['ca', 'ka', 'k'], ['co', 'ko'], ['cu', 'ku', 'q'],
+  ['que', 'ke'], ['qui', 'ki']
+];
+
+const languageSounds = {
+  ca: [['ce', 'se', 'c'], ['ci', 'si'], ['sa', 'ça'], ['so', 'ço'], ['su', 'çu']],
+  es: [['i', 'y'], ['ce', 'c', 'ze'], ['ci', 'zi'],
+    ['lla', 'ya'], ['lle', 'ye'], ['lli', 'yi'], ['llo', 'yo'], ['llu', 'yu']]
 };
