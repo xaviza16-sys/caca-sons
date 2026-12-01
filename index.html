@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fff8e9">
+  <meta name="description" content="Practica la lectura en català i castellà amb vocals, síl·labes i paraules.">
+  <title>Caça-sons</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="levels.js" defer></script>
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <a class="brand" href="./"><span class="brand-icon" aria-hidden="true">✦</span><span id="brand">Caça-sons</span></a>
+      <div class="tools">
+        <button id="sound" class="mini" type="button" aria-pressed="true" aria-label="Efectes de so">♫</button>
+        <label class="locale"><span aria-hidden="true">◎</span><select id="language" aria-label="Idioma"><option value="ca">Català</option><option value="es">Español</option></select></label>
+      </div>
+    </header>
+    <main>
+      <section class="board" aria-labelledby="heading">
+        <div class="hud">
+          <div class="stage"><div class="stage-icon" id="stage-icon" aria-hidden="true">🎈</div><div><div class="stage-meta" id="stage-meta"></div><h1 id="heading"></h1></div></div>
+          <div class="score" id="score"><span aria-hidden="true">★</span> <b id="score-num">0 / 5</b></div>
+        </div>
+        <div class="progress"><div id="progress"></div></div>
+        <div class="arena" id="arena" data-theme="balloon">
+          <div class="scenery" aria-hidden="true">
+            <div class="sun"></div><div class="cloud cloud-a"></div><div class="cloud cloud-b"></div><div class="cloud cloud-c"></div>
+            <div class="twinkle twinkle-a">✦</div><div class="twinkle twinkle-b">✧</div><div class="twinkle twinkle-c">✦</div><div class="twinkle twinkle-d">✧</div>
+            <div class="hill hill-a"></div><div class="hill hill-b"></div><div class="hill hill-c"></div>
+          </div>
+          <div class="word" id="word" hidden></div>
+          <div class="targets" id="targets" aria-hidden="true"></div>
+          <div class="overlay" id="overlay">
+            <div class="preview" id="preview" aria-hidden="true"></div>
+            <div class="intro" id="intro"></div>
+            <p class="instruction" id="instruction"></p>
+            <div class="actions">
+              <button class="primary" id="start" type="button"></button>
+              <button class="secondary" id="practice" type="button"></button>
+            </div>
+          </div>
+          <div id="announcement" class="sr-only" aria-live="polite"></div>
+        </div>
+        <div class="controls">
+          <div class="status">
+            <div class="mic-icon" id="mic-icon" aria-hidden="true"><i></i></div>
+            <div><strong id="status-title"></strong><p id="status-text" aria-live="polite"></p></div>
+          </div>
+          <div class="round-tools">
+            <button type="button" class="mini" id="hint" hidden>♫</button>
+            <button type="button" class="mini" id="pause" hidden>Ⅱ</button>
+          </div>
+          <div id="choices" class="choices" hidden></div>
+        </div>
+      </section>
+      <section class="map" aria-labelledby="map-title">
+        <div class="map-head"><h2 id="map-title"></h2><span id="map-count"></span></div>
+        <div id="levels" class="levels"></div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
